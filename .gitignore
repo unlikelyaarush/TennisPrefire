@@ -1,0 +1,48 @@
+# ── Data ──────────────────────────────────────────────────────────────────────
+# Raw CSVs are downloaded automatically on first run — no need to commit them
+data/raw/
+data/processed/
+
+# ── Models ────────────────────────────────────────────────────────────────────
+# Trained model and engine state are large binaries — regenerate with train.py
+models/
+
+# ── Predictions & Plots ───────────────────────────────────────────────────────
+predictions/
+plots/
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# ── Virtual environments ──────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+
+# ── Jupyter ───────────────────────────────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── Misc ──────────────────────────────────────────────────────────────────────
+*.log
+*.tmp
