@@ -1,5 +1,7 @@
 """
-Diagnostic utilities to analyze data quality and feature performance.
+Data quality and feature distribution diagnostics.
+
+Author: Aarush Channur
 """
 
 import pandas as pd
@@ -81,5 +83,3 @@ def check_data_distribution(df: pd.DataFrame, split_date: str = '2024-01-01'):
     print("="*70 + "\n")
 
 
-if __name__ == "__main__":
-    print("Diagnostic utilities for tennis match prediction")

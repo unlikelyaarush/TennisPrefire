@@ -1,8 +1,7 @@
 """
-Tennis match prediction system — public API.
+TennisPrefire — ATP match prediction package.
 
-Import the most-used symbols directly from the package:
-    from src import load_all_atp_data, engineer_features, ...
+Author: Aarush Channur
 """
 
 from .data_cleaning import clean_atp_data, validate_cleaned_data
@@ -28,32 +27,16 @@ from .model import (
     train_random_forest,
 )
 
+__author__ = "Aarush Channur"
+
 __all__ = [
-    # data_loader
     "load_all_atp_data",
-    # data_cleaning
-    "clean_atp_data",
-    "validate_cleaned_data",
-    # feature_engineering
-    "TennisFeatureEngine",
-    "engineer_features",
-    # data_transformation
-    "transform_for_classification",
-    "transform_for_prediction",
-    "get_feature_columns",
-    "get_advanced_feature_columns",
-    "add_advanced_features",
-    # model
-    "temporal_split",
-    "prepare_features",
-    "train_random_forest",
-    "evaluate_model",
-    "evaluate_with_confidence",
-    "predict_with_confidence",
-    "get_feature_importances",
-    "save_model",
-    "load_model",
-    # diagnostics
-    "analyze_feature_quality",
-    "check_data_distribution",
+    "clean_atp_data", "validate_cleaned_data",
+    "TennisFeatureEngine", "engineer_features",
+    "transform_for_classification", "transform_for_prediction",
+    "get_feature_columns", "get_advanced_feature_columns", "add_advanced_features",
+    "temporal_split", "prepare_features", "train_random_forest",
+    "evaluate_model", "evaluate_with_confidence", "predict_with_confidence",
+    "get_feature_importances", "save_model", "load_model",
+    "analyze_feature_quality", "check_data_distribution",
 ]

@@ -1,6 +1,7 @@
 """
-Evaluation and visualization module for tennis match prediction model.
-Provides feature importance analysis, confusion matrix visualization, and tree visualization.
+Evaluation and visualisation utilities.
+
+Author: Aarush Channur
 """
 
 import os
@@ -31,7 +32,7 @@ def plot_feature_importance(importances_df: pd.DataFrame, save_path: str = "feat
     plt.barh(range(len(importances_df)), importances_df['importance'])
     plt.yticks(range(len(importances_df)), importances_df['feature'])
     plt.xlabel('Importance', fontsize=12)
-    plt.title('Random Forest Feature Importances', fontsize=14, fontweight='bold')
+    plt.title('Feature Importances', fontsize=14, fontweight='bold')
     plt.gca().invert_yaxis()
     plt.tight_layout()
 
@@ -115,6 +116,3 @@ def print_feature_importance_table(importances_df: pd.DataFrame):
     print("="*50 + "\n")
 
 
-if __name__ == "__main__":
-    print("This module provides evaluation and visualization functions.")
-    print("Import and use these functions from main.py or other modules.")

@@ -1,12 +1,15 @@
 """
-Data transformation module for preparing data for classification.
-Randomly assigns winner/loser to Player1/Player2 positions to prevent model bias.
-Also provides advanced feature engineering applied after the classification transform.
+Data transformation for ATP match classification.
+
+Randomly assigns winner/loser to P1/P2 roles to eliminate positional bias,
+then computes a set of advanced interaction features on top.
+
+Author: Aarush Channur
 """
 
 import pandas as pd
 import numpy as np
-from typing import List, Tuple
+from typing import List
 
 
 def transform_for_classification(df: pd.DataFrame, random_seed: int = 42,
@@ -243,7 +246,6 @@ def get_feature_columns() -> List[str]:
         'is_best_of_5',
         'round_encoded',
         'match_minutes',
-        # New: surface-confidence-adjusted ELO and surface experience
         'blended_surface_elo_diff',
         'p1_blended_surface_elo',
         'p2_blended_surface_elo',
@@ -359,25 +361,3 @@ def transform_for_prediction(df: pd.DataFrame) -> pd.DataFrame:
     return t
 
 
-if __name__ == "__main__":
-    from data_loader import load_all_atp_data
-    from data_cleaning import clean_atp_data
-    from feature_engineering import engineer_features
-
-    print("Loading data...")
-    df_raw = load_all_atp_data(1981, 2024)
-    df_clean = clean_atp_data(df_raw)
-    df_features = engineer_features(df_clean)
-
-    print("\nTransforming for classification...")
-    df_transformed = transform_for_classification(df_features)
-    df_enhanced = add_advanced_features(df_transformed)
-
-    output_path = "data/processed/transformed_matches.csv"
-    df_transformed.to_csv(output_path, index=False)
-    print(f"\nTransformed data saved to: {output_path}")
-
-    feature_cols = get_feature_columns()
-    adv_cols = get_advanced_feature_columns()
-    print(f"\nBase features ({len(feature_cols)}): {feature_cols}")
-    print(f"Advanced features ({len(adv_cols)}): {adv_cols}")

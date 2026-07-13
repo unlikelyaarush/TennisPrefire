@@ -1,6 +1,7 @@
 """
-Model training module for tennis match prediction.
-Implements Random Forest classifier with temporal train-test split.
+Model utilities: temporal splitting, feature preparation, training, and evaluation.
+
+Author: Aarush Channur
 """
 
 import os
@@ -175,9 +176,8 @@ def train_random_forest(
 
         search.fit(X_train, y_train)
 
-        # Evaluate top CV candidates on validation set to guard against overfitting.
-        # Reduced to top 3 to limit retraining overhead.
-        print("\nEvaluating top candidates on validation set to prevent overfitting...")
+        # Validate top-3 CV candidates on held-out val set to guard against overfitting
+        print("\nEvaluating top candidates on validation set...")
         candidates = search.cv_results_
         top_n = min(3, len(candidates['params']))
         top_indices = np.argsort(candidates['mean_test_score'])[-top_n:][::-1]
@@ -363,8 +363,3 @@ def load_model(filepath: str) -> RandomForestClassifier:
     return model
 
 
-if __name__ == "__main__":
-    from data_transformation import get_feature_columns
-
-    print("This module should be called from main.py")
-    print("Feature columns:", get_feature_columns())

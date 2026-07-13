@@ -1,6 +1,7 @@
 """
-Data cleaning module for ATP tennis match data.
-Removes invalid matches, handles missing values, and prepares data for feature engineering.
+ATP match data cleaning and validation.
+
+Author: Aarush Channur
 """
 
 import pandas as pd
@@ -92,14 +93,3 @@ def validate_cleaned_data(df: pd.DataFrame) -> bool:
     return all_passed
 
 
-if __name__ == "__main__":
-    from data_loader import load_all_atp_data
-
-    print("Loading and cleaning ATP data...")
-    df_raw = load_all_atp_data(1981, 2024)
-    df_clean = clean_atp_data(df_raw)
-    validate_cleaned_data(df_clean)
-
-    output_path = "data/processed/cleaned_atp_matches.csv"
-    df_clean.to_csv(output_path, index=False)
-    print(f"\nCleaned data saved to: {output_path}")

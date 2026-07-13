@@ -1,22 +1,17 @@
 """
-Fast match prediction CLI for TennisPrefire.
+Match prediction CLI for TennisPrefire.
 
-Uses the serialised TennisFeatureEngine state built during training, so feature
-computation is O(1) — no need to replay 44 years of history.
+Loads the serialised feature engine and trained model — feature computation is
+O(1) per match, no historical replay needed.
 
-Usage examples
---------------
-Interactive (prompts for player details):
-    python predict.py
+Usage:
+    python predict.py                                          # interactive mode
+    python predict.py --find-player "alcaraz"                 # look up a player ID
+    python predict.py --p1-name "Carlos Alcaraz" --p1-id 207989 --p1-rank 2 \\
+                      --p2-name "Novak Djokovic"  --p2-id 104925 --p2-rank 3 \\
+                      --surface clay
 
-Single match via flags:
-    python predict.py \\
-        --p1-name "Novak Djokovic" --p1-id 104925 --p1-rank 3 \\
-        --p2-name "Carlos Alcaraz" --p2-id 221289 --p2-rank 2 \\
-        --surface hard --date 2025-06-15
-
-Search for a player's ID by name (partial match against the training data):
-    python predict.py --find-player "djoko"
+Author: Aarush Channur
 """
 
 import argparse
@@ -26,7 +21,6 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
@@ -43,24 +37,22 @@ from model import prepare_features
 
 
 # ---------------------------------------------------------------------------
-# Model / engine loading (cached in module scope after first call)
+# Model / engine loader (cached after first call)
 # ---------------------------------------------------------------------------
 
-_model_cache = {}
+_cache = {}
 
 
 def _load_bundle(cfg: Config):
     key = cfg.MODEL_PATH
-    if key not in _model_cache:
+    if key not in _cache:
         if not Path(cfg.MODEL_PATH).exists():
             raise FileNotFoundError(
-                f"Model not found at '{cfg.MODEL_PATH}'. "
-                "Run 'python train.py' first."
+                f"Model not found at '{cfg.MODEL_PATH}'. Run 'python train.py' first."
             )
         if not Path(cfg.ENGINE_PATH).exists():
             raise FileNotFoundError(
-                f"Feature engine not found at '{cfg.ENGINE_PATH}'. "
-                "Run 'python train.py' first."
+                f"Feature engine not found at '{cfg.ENGINE_PATH}'. Run 'python train.py' first."
             )
         with open(cfg.MODEL_PATH, 'rb') as f:
             bundle = pickle.load(f)
@@ -69,8 +61,8 @@ def _load_bundle(cfg: Config):
             get_feature_columns() + get_advanced_feature_columns()
         )
         engine = TennisFeatureEngine.load(cfg.ENGINE_PATH)
-        _model_cache[key] = (model, engine, feature_cols)
-    return _model_cache[key]
+        _cache[key] = (model, engine, feature_cols)
+    return _cache[key]
 
 
 # ---------------------------------------------------------------------------
@@ -78,22 +70,15 @@ def _load_bundle(cfg: Config):
 # ---------------------------------------------------------------------------
 
 def predict_match(
-    p1_id:   int,   p1_name: str, p1_rank: int,
-    p2_id:   int,   p2_name: str, p2_rank: int,
-    surface: str,   date: str = None,
+    p1_id: int, p1_name: str, p1_rank: int,
+    p2_id: int, p2_name: str, p2_rank: int,
+    surface: str, date: str = None,
     p1_age: float = None, p2_age: float = None,
-    cfg:     Config = None,
+    cfg: Config = None,
 ) -> dict:
     """
     Predict the outcome of a single match.
-
-    Feature computation is O(1) — the engine's state dicts are queried directly,
-    no historical replay needed.
-
-    Returns a result dict with:
-        predicted_winner, win_probability, confidence,
-        player1_elo, player2_elo, elo_diff,
-        player1_surface_elo, player2_surface_elo
+    Returns a dict with predicted_winner, win_probability, confidence, and ELO info.
     """
     if cfg is None:
         cfg = Config()
@@ -102,8 +87,6 @@ def predict_match(
 
     model, engine, feature_cols = _load_bundle(cfg)
 
-    # Build a one-row DataFrame in winner/loser format
-    # (P1 = "winner" placeholder — actual outcome is what we're predicting)
     match_df = pd.DataFrame([{
         'winner_id':   p1_id,   'loser_id':   p2_id,
         'winner_name': p1_name, 'loser_name': p2_name,
@@ -111,61 +94,50 @@ def predict_match(
         'surface':     surface, 'tourney_date': date,
     }])
 
-    # Compute all features from saved state — FAST
     match_with_feats = engine.transform(match_df)
 
-    # Age: manual CLI override takes priority; otherwise engine uses stored birth year
     if p1_age is not None:
         match_with_feats['winner_age'] = float(p1_age)
     if p2_age is not None:
         match_with_feats['loser_age'] = float(p2_age)
 
-    # Convert to P1/P2 classification layout (no random swap — P1 = player 1)
     transformed = transform_for_prediction(match_with_feats)
+    enhanced    = add_advanced_features(transformed)
 
-    # Advanced interaction features
-    enhanced = add_advanced_features(transformed)
-
-    # Build feature matrix — fill any missing columns with 0
-    missing = [c for c in feature_cols if c not in enhanced.columns]
-    for c in missing:
-        enhanced[c] = 0.0
+    for c in feature_cols:
+        if c not in enhanced.columns:
+            enhanced[c] = 0.0
     X = enhanced[feature_cols].fillna(0).values
 
-    # Predict
-    proba = model.predict_proba(X)[0]
-    prob_p1_wins = float(proba[1])
+    prob_p1 = float(model.predict_proba(X)[0][1])
 
-    predicted_winner = p1_name if prob_p1_wins >= 0.5 else p2_name
-    win_prob         = prob_p1_wins if prob_p1_wins >= 0.5 else 1.0 - prob_p1_wins
-    confidence       = abs(prob_p1_wins - 0.5) * 2.0  # 0.0 = coin-flip, 1.0 = certain
+    predicted_winner = p1_name if prob_p1 >= 0.5 else p2_name
+    win_prob         = prob_p1 if prob_p1 >= 0.5 else 1.0 - prob_p1
+    confidence       = abs(prob_p1 - 0.5) * 2.0
 
     p1_elo  = engine.get_player_elo(p1_id)
     p2_elo  = engine.get_player_elo(p2_id)
     p1_selo = engine.get_player_elo(p1_id, surface=surface)
     p2_selo = engine.get_player_elo(p2_id, surface=surface)
 
-    # Warn if a player has no history in training data
     default_elo = engine._elo.initial_elo
     warnings = []
     if p1_elo == default_elo:
         warnings.append(
-            f"WARNING: '{p1_name}' (ID {p1_id}) was not found in training data — "
-            f"using default ELO {default_elo}. Run: python predict.py --find-player \"{p1_name.split()[0]}\""
+            f"'{p1_name}' (ID {p1_id}) not found in training data. "
+            f"Run: python predict.py --find-player \"{p1_name.split()[0]}\""
         )
     if p2_elo == default_elo:
         warnings.append(
-            f"WARNING: '{p2_name}' (ID {p2_id}) was not found in training data — "
-            f"using default ELO {default_elo}. Run: python predict.py --find-player \"{p2_name.split()[0]}\""
+            f"'{p2_name}' (ID {p2_id}) not found in training data. "
+            f"Run: python predict.py --find-player \"{p2_name.split()[0]}\""
         )
 
     return {
-        'player1':             p1_name,
-        'player2':             p2_name,
-        'surface':             surface,
-        'date':                date,
+        'player1': p1_name, 'player2': p2_name,
+        'surface': surface, 'date': date,
         'predicted_winner':    predicted_winner,
-        'p1_win_probability':  prob_p1_wins,
+        'p1_win_probability':  prob_p1,
         'win_probability':     win_prob,
         'confidence':          confidence,
         'player1_elo':         round(p1_elo,  1),
@@ -178,10 +150,8 @@ def predict_match(
 
 
 def _print_result(r: dict):
-    """Pretty-print a prediction result."""
-    # Show any data warnings first, prominently
     for w in r.get('warnings', []):
-        print(f"\n  ⚠  {w}")
+        print(f"\n  WARNING: {w}")
 
     print()
     print("=" * 60)
@@ -205,41 +175,35 @@ def _print_result(r: dict):
 
 
 # ---------------------------------------------------------------------------
-# Player-ID look-up helper
+# Player ID search
 # ---------------------------------------------------------------------------
 
 def find_player_id(name_fragment: str, cfg: Config = None) -> pd.DataFrame:
-    """
-    Search the training data for players whose name contains name_fragment
-    (case-insensitive).  Returns a DataFrame with columns: player_id, name, matches.
-    """
+    """Search training data for players whose name contains name_fragment."""
     if cfg is None:
         cfg = Config()
 
-    feats_path = Path("data/processed/atp_matches_with_features.csv")
-    if not feats_path.exists():
-        # Fall back to cleaned data
-        feats_path = Path("data/processed/cleaned_atp_matches.csv")
-    if not feats_path.exists():
-        raise FileNotFoundError(
-            "No processed data found.  Run 'python train.py' first to build the data files."
-        )
+    for path in ("data/processed/atp_matches_with_features.csv",
+                 "data/processed/cleaned_atp_matches.csv"):
+        if Path(path).exists():
+            break
+    else:
+        raise FileNotFoundError("No processed data found. Run 'python train.py' first.")
 
-    df = pd.read_csv(feats_path, usecols=['winner_id', 'winner_name',
-                                           'loser_id',  'loser_name'])
+    df   = pd.read_csv(path, usecols=['winner_id', 'winner_name', 'loser_id', 'loser_name'])
     frag = name_fragment.lower()
 
-    winners = df[df['winner_name'].str.lower().str.contains(frag, na=False)][
-        ['winner_id', 'winner_name']
-    ].rename(columns={'winner_id': 'player_id', 'winner_name': 'name'})
+    w = df[df['winner_name'].str.lower().str.contains(frag, na=False)][
+        ['winner_id', 'winner_name']].rename(columns={'winner_id': 'player_id', 'winner_name': 'name'})
+    l = df[df['loser_name'].str.lower().str.contains(frag, na=False)][
+        ['loser_id', 'loser_name']].rename(columns={'loser_id': 'player_id', 'loser_name': 'name'})
 
-    losers = df[df['loser_name'].str.lower().str.contains(frag, na=False)][
-        ['loser_id', 'loser_name']
-    ].rename(columns={'loser_id': 'player_id', 'loser_name': 'name'})
-
-    combined = pd.concat([winners, losers], ignore_index=True)
-    counts   = combined.groupby(['player_id', 'name']).size().reset_index(name='matches')
-    return counts.sort_values('matches', ascending=False).head(20)
+    combined = pd.concat([w, l], ignore_index=True)
+    return (combined.groupby(['player_id', 'name'])
+                    .size()
+                    .reset_index(name='matches')
+                    .sort_values('matches', ascending=False)
+                    .head(20))
 
 
 # ---------------------------------------------------------------------------
@@ -257,15 +221,13 @@ def _ask(prompt: str, default: str = None) -> str:
 
 def _ask_int(prompt: str, default: int = None) -> int:
     while True:
-        raw = _ask(prompt, str(default) if default is not None else None)
         try:
-            return int(raw)
+            return int(_ask(prompt, str(default) if default is not None else None))
         except ValueError:
             print("  Please enter a whole number.")
 
 
-def _interactive_mode(cfg: Config):
-    """Walk the user through entering match details and print a prediction."""
+def _interactive(cfg: Config):
     print()
     print("=" * 60)
     print("  TENNISPREFIRE  —  Interactive Prediction")
@@ -274,81 +236,62 @@ def _interactive_mode(cfg: Config):
     print()
 
     p1_name = _ask("Player 1 name")
-    p1_id   = _ask_int("Player 1 ID (integer)")
+    p1_id   = _ask_int("Player 1 ID")
     p1_rank = _ask_int("Player 1 ATP rank", default=500)
-
     print()
     p2_name = _ask("Player 2 name")
-    p2_id   = _ask_int("Player 2 ID (integer)")
+    p2_id   = _ask_int("Player 2 ID")
     p2_rank = _ask_int("Player 2 ATP rank", default=500)
-
     print()
     surface = ""
     while surface.lower() not in _SURFACES:
         surface = _ask("Surface (hard/clay/grass)", default="hard")
-
     date = _ask("Match date (YYYY-MM-DD)", default=datetime.today().strftime('%Y-%m-%d'))
 
-    result = predict_match(
+    _print_result(predict_match(
         p1_id, p1_name, p1_rank,
         p2_id, p2_name, p2_rank,
         surface, date, cfg=cfg,
-    )
-    _print_result(result)
+    ))
 
 
 # ---------------------------------------------------------------------------
-# CLI entry-point
+# CLI
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        description="Predict the outcome of a tennis match.",
+        description="Predict the outcome of an ATP tennis match.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=__doc__,
     )
-
-    # Single-match flags
-    parser.add_argument("--p1-name",    type=str,   help="Player 1 full name")
-    parser.add_argument("--p1-id",      type=int,   help="Player 1 ATP ID (integer)")
-    parser.add_argument("--p1-rank",    type=int,   default=500, help="Player 1 ATP rank")
-    parser.add_argument("--p1-age",     type=float, default=None, help="Player 1 age (optional, auto-detected if omitted)")
-    parser.add_argument("--p2-name",    type=str,   help="Player 2 full name")
-    parser.add_argument("--p2-id",      type=int,   help="Player 2 ATP ID (integer)")
-    parser.add_argument("--p2-rank",    type=int,   default=500, help="Player 2 ATP rank")
-    parser.add_argument("--p2-age",     type=float, default=None, help="Player 2 age (optional, auto-detected if omitted)")
-    parser.add_argument("--surface",    type=str,   default="hard",
-                        choices=_SURFACES, help="Court surface")
-    parser.add_argument("--date",       type=str,   default=None,
-                        help="Match date YYYY-MM-DD (default: today)")
-
-    # Player search
-    parser.add_argument("--find-player", type=str, metavar="NAME",
-                        help="Search for a player ID by name fragment")
-
+    parser.add_argument("--p1-name",     type=str)
+    parser.add_argument("--p1-id",       type=int)
+    parser.add_argument("--p1-rank",     type=int,   default=500)
+    parser.add_argument("--p1-age",      type=float, default=None)
+    parser.add_argument("--p2-name",     type=str)
+    parser.add_argument("--p2-id",       type=int)
+    parser.add_argument("--p2-rank",     type=int,   default=500)
+    parser.add_argument("--p2-age",      type=float, default=None)
+    parser.add_argument("--surface",     type=str,   default="hard", choices=_SURFACES)
+    parser.add_argument("--date",        type=str,   default=None)
+    parser.add_argument("--find-player", type=str,   metavar="NAME")
     args = parser.parse_args()
     cfg  = Config()
 
     if args.find_player:
         results = find_player_id(args.find_player, cfg)
-        if results.empty:
-            print(f"No players found matching '{args.find_player}'.")
-        else:
-            print(f"\nPlayers matching '{args.find_player}':\n")
-            print(results.to_string(index=False))
+        print(f"\nPlayers matching '{args.find_player}':\n")
+        print(results.to_string(index=False) if not results.empty
+              else f"No players found matching '{args.find_player}'.")
         sys.exit(0)
 
-    # Check if all required single-match flags are present
-    single_flags = [args.p1_name, args.p1_id, args.p2_name, args.p2_id]
-    if all(v is not None for v in single_flags):
-        result = predict_match(
-            args.p1_id,   args.p1_name, args.p1_rank,
-            args.p2_id,   args.p2_name, args.p2_rank,
+    if all(v is not None for v in [args.p1_name, args.p1_id, args.p2_name, args.p2_id]):
+        _print_result(predict_match(
+            args.p1_id, args.p1_name, args.p1_rank,
+            args.p2_id, args.p2_name, args.p2_rank,
             args.surface, args.date,
             p1_age=args.p1_age, p2_age=args.p2_age,
             cfg=cfg,
-        )
-        _print_result(result)
+        ))
     else:
-        # Interactive mode
-        _interactive_mode(cfg)
+        _interactive(cfg)
